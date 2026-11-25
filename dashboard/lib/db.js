@@ -1,10 +1,12 @@
-// Tiny JSON-file database with atomic writes and an in-memory cache.
-// A shop-scale dataset fits comfortably in memory; every mutation is written
-// to disk with a temp-file + rename so a crash can never leave a half file.
+// Server-side database: a JSON file on disk with atomic writes and an
+// in-memory cache. All the record/document/money logic lives in the shared
+// engine (shared/records.js + shared/erp.js) so the browser demo mode runs
+// the exact same rules — this file is the persistence + event wrapper.
 import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { collections, collectionByName, coerceValue } from '../shared/schema.js';
+import { collections } from '../shared/schema.js';
+import { makeEngine } from '../shared/records.js';
 import { buildSeed } from '../shared/seed.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -13,77 +15,21 @@ const DB_PATH = process.env.DATA_FILE || join(DATA_DIR, 'db.json');
 
 let db = null;
 let writeTimer = null;
+let engine = null;
 const listeners = new Set();
 
 export const ALLOWED = new Set(collections.map((c) => c.name));
 
 function ensureDir() {
-  if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true });
+  // The directory that will hold the data file — which is whichever folder
+  // DATA_FILE points into, NOT always the default data/. (Custom data paths
+  // are the recommended safe-update setup, so getting this wrong crashes every
+  // fresh install that uses one.)
+  const dir = dirname(DB_PATH);
+  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
 }
 
-export function load() {
-  try {
-    db = JSON.parse(readFileSync(DB_PATH, 'utf8'));
-  } catch {
-    db = buildSeed();
-    persistNow();
-    console.log(`[db] seeded new database at ${DB_PATH}`);
-  }
-  // Make sure every collection key exists (forward compatible).
-  for (const c of collections) if (!Array.isArray(db[c.name])) db[c.name] = [];
-  if (!Array.isArray(db.activity)) db.activity = [];
-  if (!db.settings || typeof db.settings !== 'object') db.settings = {};
-  if (!db.meta) db.meta = { version: 1 };
-  return db;
-}
-
-export function get() {
-  return db;
-}
-
-function schedulePersist() {
-  clearTimeout(writeTimer);
-  writeTimer = setTimeout(persistNow, 60);
-}
-
-export function persistNow() {
-  ensureDir();
-  db.meta = { ...db.meta, version: 1, updatedAt: new Date().toISOString() };
-  const tmp = `${DB_PATH}.${process.pid}.tmp`;
-  writeFileSync(tmp, JSON.stringify(db, null, 2));
-  renameSync(tmp, DB_PATH);
-}
-
-const newId = (prefix) => `${prefix}-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-
-const ID_PREFIX = {
-  workorders: 'wo',
-  assets: 'ast',
-  schedule: 'pm',
-  parts: 'part',
-  people: 'per',
-  vendors: 'ven',
-  resources: 'res',
-};
-
-function coerceRecord(collectionName, input, base = {}) {
-  const col = collectionByName[collectionName];
-  const out = { ...base };
-  for (const field of col.fields) {
-    if (field.type === 'computed') continue;
-    if (Object.prototype.hasOwnProperty.call(input, field.key)) {
-      out[field.key] = coerceValue(field, input[field.key]);
-    }
-  }
-  return out;
-}
-
-export function onChange(fn) {
-  listeners.add(fn);
-  return () => listeners.delete(fn);
-}
-
-function emit(event) {
+function broadcast(event) {
   for (const fn of listeners) {
     try {
       fn(event);
@@ -93,87 +39,93 @@ function emit(event) {
   }
 }
 
-export function logActivity(actor, text) {
-  const entry = { id: newId('act'), at: new Date().toISOString(), actor: actor || 'unknown', text };
-  db.activity.unshift(entry);
-  db.activity = db.activity.slice(0, 300);
-  return entry;
+export function onChange(fn) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function schedulePersist() {
+  clearTimeout(writeTimer);
+  writeTimer = setTimeout(persistNow, 60);
+}
+
+export function persistNow() {
+  ensureDir();
+  db.meta = { ...db.meta, version: 2, updatedAt: new Date().toISOString() };
+  const tmp = `${DB_PATH}.${process.pid}.tmp`;
+  writeFileSync(tmp, JSON.stringify(db, null, 2));
+  renameSync(tmp, DB_PATH);
+}
+
+// One engine per process. Constructing it runs ensureShape + the catch-up
+// reconciler (chart of accounts seed, posting of unposted documents).
+function ensureEngine() {
+  if (engine) return engine;
+  engine = makeEngine(db, {
+    actorDefault: 'unknown',
+    afterMutation: schedulePersist,
+    onExtras: (extras) => {
+      // Payments and goods receipts also change the linked invoice/bill/part —
+      // broadcast those records so every connected screen stays current.
+      for (const extra of extras) {
+        if (!extra?.item) continue;
+        broadcast({ type: 'update', collection: extra.collection, item: extra.item });
+      }
+    },
+  });
+  engine.setEmitter((event) => broadcast(event));
+  return engine;
+}
+
+export function load() {
+  try {
+    db = JSON.parse(readFileSync(DB_PATH, 'utf8'));
+  } catch {
+    db = buildSeed();
+    console.log(`[db] seeded new database at ${DB_PATH}`);
+  }
+  ensureEngine();
+  persistNow();
+  return db;
+}
+
+export function get() {
+  return db;
 }
 
 export function create(collectionName, input, actor) {
-  const col = collectionByName[collectionName];
-  const record = coerceRecord(collectionName, input, {});
-  for (const field of col.fields) {
-    if (record[field.key] === undefined && field.default !== undefined) record[field.key] = field.default;
-  }
-  record.id = newId(ID_PREFIX[collectionName] || 'rec');
-  record.createdAt = new Date().toISOString();
-  record.updatedAt = record.createdAt;
-  db[collectionName].unshift(record);
-  const label = record[col.primary] || record.id;
-  const note = logActivity(actor, `Added ${col.singular.toLowerCase()} "${label}"`);
-  schedulePersist();
-  emit({ type: 'create', collection: collectionName, item: record, activity: note, actor });
-  return record;
+  return ensureEngine().create(collectionName, input, actor);
 }
 
 export function update(collectionName, id, patch, actor) {
-  const col = collectionByName[collectionName];
-  const record = db[collectionName].find((r) => r.id === id);
-  if (!record) return null;
-  const merged = coerceRecord(collectionName, patch, record);
-  merged.updatedAt = new Date().toISOString();
-  Object.assign(record, merged);
-  const label = record[col.primary] || record.id;
-  const note = logActivity(actor, `Updated ${col.singular.toLowerCase()} "${label}"`);
-  schedulePersist();
-  emit({ type: 'update', collection: collectionName, item: record, activity: note, actor });
-  return record;
+  return ensureEngine().update(collectionName, id, patch, actor);
 }
 
 export function remove(collectionName, id, actor) {
-  const col = collectionByName[collectionName];
-  const idx = db[collectionName].findIndex((r) => r.id === id);
-  if (idx === -1) return null;
-  const [record] = db[collectionName].splice(idx, 1);
-  const label = record[col.primary] || record.id;
-  const note = logActivity(actor, `Deleted ${col.singular.toLowerCase()} "${label}"`);
-  schedulePersist();
-  emit({ type: 'delete', collection: collectionName, item: record, activity: note, actor });
-  return record;
+  return ensureEngine().remove(collectionName, id, actor);
+}
+
+// Document workflow: send / accept / decline / order / receive / record / void.
+export function op(collectionName, id, action, payload, actor) {
+  return ensureEngine().op(collectionName, id, action, payload || {}, actor);
 }
 
 export function updateSettings(patch, actor) {
-  db.settings = { ...db.settings, ...patch };
-  const note = logActivity(actor, 'Updated shop settings');
-  schedulePersist();
-  emit({ type: 'settings', settings: db.settings, activity: note, actor });
-  return db.settings;
+  return ensureEngine().updateSettings(patch, actor);
 }
 
 // Hand-off helper: empty every collection but keep settings (shop name, kiosk
 // config) and the activity log so the next owner starts with a clean board.
 export function clear(actor) {
-  for (const c of collections) db[c.name] = [];
-  const note = logActivity(actor, 'Cleared all records — database is empty');
+  const out = ensureEngine().clear();
   persistNow();
-  emit({ type: 'reload', actor, activity: note });
-  return db;
+  return out;
 }
 
 export function replaceAll(incoming, actor) {
-  const next = { ...incoming };
-  for (const c of collections) {
-    if (!Array.isArray(next[c.name])) next[c.name] = [];
-  }
-  if (!Array.isArray(next.activity)) next.activity = [];
-  if (!next.settings || typeof next.settings !== 'object') next.settings = { ...db.settings };
-  next.meta = { ...(next.meta || {}), version: 1, restoredAt: new Date().toISOString() };
-  db = next;
-  logActivity(actor, 'Restored database from backup');
+  const out = ensureEngine().replaceAll(incoming, actor);
   persistNow();
-  emit({ type: 'reload', activity: db.activity[0], actor });
-  return db;
+  return out;
 }
 
 export function snapshot() {

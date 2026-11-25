@@ -1,49 +1,58 @@
-# Shopline — Maintenance Dashboard
+# GrizzWorks — the mini-ERP for shops that hate subscriptions
 
-A fully editable maintenance dashboard for a shop. It sits between a
-spreadsheet and a full ERP: track work orders, an asset register,
-preventive-maintenance schedules, parts inventory, people, vendors and shared
-network resources — all editable in place, shared over the shop LAN in real
-time, and streamable to a wall-mounted TV.
+One app that runs the whole business: **jobs, quotes, invoices, payments,
+purchase orders, vendor bills, stock, work orders, time and reports** —
+plus the maintenance machinery (assets, PM schedules, crew, kiosk wall board)
+it grew from. Everything is editable in place, shared over the shop LAN in
+real time, stored in **one file you own**, on hardware you already have.
+
+No subscriptions, no per-user seats, no cloud, no `npm install`. A spreadsheet
+you can't outgrow.
 
 It runs **two ways from the same code**:
 
-- **Demo mode** — no server needed. The whole shop runs in the browser with
-  seeded sample data saved in the visitor's own browser. This is what you get
-  when you open the files directly or host the folder on any static website —
-  perfect for showing the product off on your own site.
+- **Demo mode** — no server. The whole business runs in the browser with seeded
+  sample data saved in the visitor's browser. This is what you get when you
+  open the files directly or host the folder on any static website — a fully
+  clickable demo of the real posting engine.
 - **Server mode** — run the zero-dependency Node server and every screen on
   the shop network shares one live database (`data/db.json`) with instant
   updates over Server-Sent Events.
-
-Zero `npm install`, no build step, no database server, no internet connection
-required.
 
 ---
 
 ## Highlights
 
-- **Editable everywhere.** Click any cell in a table to edit it inline, or open
-  the full record form. Add and delete records from any view.
-- **Live on every screen.** In server mode, changes broadcast instantly over
-  Server-Sent Events. An edit on the office PC appears on the shop floor and
-  the wall TV immediately, with no refresh.
+- **The books keep themselves.** Send an invoice and receivables, income, tax
+  and cost-of-goods post to a double-entry ledger automatically. Record a
+  payment and the balance updates everywhere. Void a document and mirrored
+  reversals are appended — history is never edited.
+- **Documents with line items.** Quotes → invoices → payments on the sell
+  side; purchase orders → goods receipts → vendor bills → payments on the buy
+  side. Parts pull price and stock from inventory; labor pulls your default
+  rate.
+- **Job costing for construction & trades.** Tag invoices, POs, bills, work
+  orders and time to a job; the Job Costing report shows invoiced vs costs vs
+  margin per job, live.
+- **Stock that tells the truth.** On-hand qty is maintained by an append-only
+  moves ledger (purchases, sales, adjustments), valued at moving-average cost.
+  Per-part history is one click away.
+- **Reports a human can read.** Profit & Loss, AR/AP aging, job costing,
+  inventory valuation, sales by customer, and the raw journal your accountant
+  gets as a CSV-able export.
+- **Business profiles.** First run asks what kind of business this is — repair
+  shop, construction & trades, retail/counter, or everything — and tailors the
+  navigation and defaults. Same engine, same data model, no forks.
+- **Editable everywhere.** Click any cell to edit inline, or open the full
+  record form. Documents guard their money: drafts are editable, posted
+  documents are locked and corrected by voiding.
+- **Live on every screen.** Changes broadcast instantly over Server-Sent
+  Events — an edit on the office PC appears on the shop floor and the wall TV
+  immediately.
 - **Wall board / kiosk.** A dedicated kiosk page rotates through live boards
-  (overview, work order board, PM due, parts to reorder, asset status and an
-  "about" closing slide) with a big clock and an activity ticker. Perfect for
-  a TV or spare monitor.
-- **Show it off anywhere.** Demo mode needs no backend: upload the folder to
-  any static host and visitors get a fully interactive, seeded demo. A
-  first-visit intro explains it, and Settings → **Reset demo data** puts the
-  sample shop back.
-- **Shared resources.** Keep links to manuals, SOPs, drawings and network share
-  paths (`\\FILESRV\shop\...`) in one searchable place; copy a path to the
-  clipboard with one click.
-- **Built-in overview.** KPIs plus an "Attention Needed" list that surfaces
-  overdue work orders, overdue PM, low-stock parts, down assets and work orders
-  that have gone idle.
-- **One-file data.** In server mode everything is stored in `data/db.json`.
-  Download and restore backups from the Settings screen — in both modes.
+  with a big clock and an activity ticker. Press **F** for fullscreen.
+- **One-file data.** Everything is stored in `data/db.json`. Download and
+  restore backups from Settings — in both modes.
 - **Dark and light themes**, responsive layout, keyboard friendly.
 
 ---
@@ -51,7 +60,7 @@ required.
 ## Requirements
 
 - [Node.js](https://nodejs.org) **18 or newer** (24 is fine).
-- Nothing else. No `npm install` needed.
+- Nothing else. No `npm install` needed. Ever.
 
 ---
 
@@ -60,19 +69,18 @@ required.
 ### Option A — the interactive demo (no server)
 
 Open **`index.html`** in a browser, or upload this folder to any static web
-host. The dashboard starts in **demo mode**: the sample shop is loaded into the
-visitor's browser, everything is editable, and changes are saved in that
-browser (localStorage). Settings shows the mode badge (`DEMO · THIS BROWSER`)
-and offers **Reset demo data**.
+host. The app starts in **demo mode**: the sample business is loaded into the
+visitor's browser, everything is editable — including invoicing and payments —
+and changes are saved in that browser. Settings shows the mode badge
+(`DEMO · THIS BROWSER`) and offers **Reset demo data**.
 
 Deploy note: host the **whole folder** — the app (`public/`) imports the data
-model from `shared/` one level up.
+model and money engine from `shared/` one level up.
 
 ### Option B — the shop server (shared, real-time LAN mode)
 
 ```bash
-cd dashboard
-npm start          # or: node server.js
+node server.js        # or: npm start
 ```
 
 The server prints the addresses to use:
@@ -86,23 +94,21 @@ The server prints the addresses to use:
 - Open the **Local** address on the host machine.
 - Everyone else on the shop network opens the **Network** address in a browser.
 
-The first run seeds the dashboard with sample shop data so you can explore it.
-Delete `data/db.json` (or run `npm run reset`) to start empty.
+The first run seeds the sample business so you can explore it. Delete
+`data/db.json` (or run `npm run reset`) to start empty — on a fresh install
+the app asks for the business profile and starts clean.
 
 ### Option C — Windows PC (double-click, data saved to disk)
 
-You don't need Docker or a terminal on Windows. Install **Node.js LTS** once
-from the official site — <https://nodejs.org/en/download> (grab the Windows
-installer) — then **double-click `Start.bat`** in this folder.
+Install **Node.js LTS** once from <https://nodejs.org/en/download>, then
+**double-click `Start.bat`** in this folder.
 
 - It starts the server and opens <http://localhost:4321> in your browser.
 - Everything is saved to a real file on disk — **`data/db.json`** — not just
-  the browser. Copy that file, or use Settings → Data & Backups, to back it up.
-- Keep the little black window open while you use the app; close it to stop.
-- Other PCs on the shop network can connect at `http://<this-PC-IP>:4321`.
+  the browser. Keep the little black window open while you use the app.
+- Other PCs on the shop network connect at `http://<this-PC-IP>:4321`.
 
-Prefer the data file somewhere else? Open a Command Prompt in this folder and
-run:
+**Keep the books outside the app folder** (so updates never touch them):
 
 ```bat
 set DATA_FILE=C:\ShopData\db.json
@@ -110,8 +116,7 @@ node server.js
 ```
 
 **No-install option:** download the **Node.js Windows .zip**, drop `node.exe`
-next to `Start.bat`, and it will use that automatically — nothing gets
-installed system-wide.
+next to `Start.bat`, and it will use that automatically.
 
 ### Change the port
 
@@ -121,99 +126,125 @@ PORT=8080 npm start
 
 ---
 
-## The wall display (kiosk)
+## What you can track
 
-1. On the TV / monitor PC, open the kiosk:
-   - server mode: `http://<host-ip>:4321/display`
-   - demo/static: open `public/display.html` (or use the **Kiosk** button)
-2. Press **F** to go fullscreen. Press **Space** to pause/resume rotation.
-   Arrow keys (**←** / **→**) move between boards manually.
+| Module | Purpose |
+|---|---|
+| **Customers** | Master data, terms, tax status, account history. |
+| **Jobs** | Projects/contracts with budget, dates, location. Every money document can tag a job. |
+| **Quotes** | Draft → Sent → Accepted (converts to a draft invoice with the same lines) or Declined. |
+| **Invoices** | Line items (parts / labor / free-form), tax, totals. Send posts AR + income + tax to the ledger; part lines move stock and post COGS. Print a clean one-pager. |
+| **Payments** | Cash/check/card/ACH against an invoice — balance, status (Partial/Paid) and the ledger update together. |
+| **Purchase Orders** | Draft → Ordered → Receive (partial quantities welcome) → Received → Closed. Receipts go straight into stock at moving-average cost and post Inventory vs *goods received not invoiced*. |
+| **Vendor Bills** | From a PO or standalone. Record posts the expense + AP; paying clears it. |
+| **Parts & Inventory** | Stock with min/reorder flags, bins, cost **and** sale price; moves history per part; manual adjustments are logged. |
+| **Work Orders** | The shop-floor board: status, priority, asset, job, assignee — Kanban or table, drag between columns. |
+| **Assets** | Equipment register: category, make/model/serial, criticality, run/down state. |
+| **Maintenance Schedule** | Recurring PM with computed next-due and a one-click "Serviced" reset. |
+| **Time** | Hours per person per job / work order, billable or not — feeds job costing and a payroll-ready export. |
+| **People / Vendors / Resources** | Crew (with pay rates), suppliers (with lead times), manuals/SOPs/network paths. |
+| **Reports** | P&L · AR aging · AP aging · Job costing · Inventory valuation · Sales · Journal. |
 
-The board rotates every 12 seconds by default and refreshes live. Configure
-which boards appear and the rotation speed from **Settings → Shop & Display**
-(`kioskViews` and `rotateSeconds`). The `about` closing slide introduces the
-product — handy when the wall board is part of a customer-facing demo.
-
-A single browser tab left open on the TV will stay current indefinitely — it
-auto-reconnects if the server or network blips.
+Every table has search, sortable columns, inline editing and row actions.
 
 ---
 
-## What you can track
+## How the money works (the 60-second version)
 
-| Collection | Purpose |
-|---|---|
-| **Work Orders** | Jobs with status, priority, asset, assignee, due date, estimate. Kanban board **or** table. Drag cards between columns to change status. |
-| **Assets** | The equipment register: category, location, make/model/serial, criticality, run/down state. |
-| **Maintenance Schedule** | Recurring PM tasks. Set an interval and last-done date; Shopline computes the next due date and flags overdue work. "Serviced" resets the clock. |
-| **Parts & Inventory** | Stock with on-hand vs. minimum, bin location, vendor and cost. `+`/`-` adjust counts; low stock is highlighted and rolls up into the overview. |
-| **People** | Crew, role, shift and availability. |
-| **Vendors** | Suppliers with contacts and lead times. |
-| **Shared Resources** | Manuals, SOPs, drawings, videos and network folders. Web links open in a new tab; UNC paths copy to the clipboard. |
+- Every money document posts **double-entry journal entries** to an
+  append-only **ledger** (date, memo, source document, balanced lines).
+- Posted documents are **immutable**. Fix a mistake by voiding (mirrored
+  reversals) — the audit trail stays honest.
+- Corrections are never edits: delete a payment and its reversal is appended;
+  the invoice re-derives its own status (Sent/Partial/Paid).
+- Stock is a moves ledger; on-hand qty and moving-average cost are maintained
+  by purchases, sales and logged adjustments.
+- **Reports → Journal** shows the raw postings; that is the export the
+  accountant receives. GrizzWorks is honest bookkeeping, not tax filing —
+  the return still goes to your accountant.
 
-Every table has search, sortable columns, inline editing and row actions.
+---
+
+## Business profiles
+
+| Profile | Shows | Hides |
+|---|---|---|
+| **Everything** (default) | The full works | Nothing |
+| **Repair / equipment shop** | Work orders, PM, parts, assets, billing | Jobs |
+| **Construction & trades** | Jobs, quotes/invoices, purchasing, time | Nothing |
+| **Retail / counter** | Parts, invoices, POs, bills | Work orders, PM, assets, jobs, time |
+
+Pick on first run (fresh install) or change any time in **Settings → Business
+profile**. The data model is identical — profiles are navigation and defaults,
+not forks.
+
+---
+
+## The wall display (kiosk)
+
+1. On the TV / monitor PC, open the kiosk: `http://<host-ip>:4321/display`.
+2. Press **F** to go fullscreen. **Space** pauses rotation; **←**/**→** change
+   boards. Boards and rotation speed are configured in Settings.
+
+The tab stays current indefinitely and auto-reconnects after network blips.
 
 ---
 
 ## Sharing on the network
 
 The server binds to `0.0.0.0`, so any device on the LAN can reach it at
-`http://<host-ip>:4321`. The host's current addresses are shown in the startup
-banner and on the **Settings** page.
+`http://<host-ip>:4321`.
 
-> **Security note:** there is no login. Shopline is designed for a trusted
+> **Security note:** there is no login. GrizzWorks is designed for a trusted
 > shop network. Do not expose it directly to the internet without adding
-> authentication and TLS in front of it (e.g. a reverse proxy).
+> authentication and TLS in front of it (e.g. a reverse proxy). Now that real
+> money documents live in it, keep the host's firewall on and share the
+> address with the shop only.
 
 ---
 
 ## Data & backups
 
-- **Server mode:** all data lives in **`data/db.json`** on the host. Writes are
-  atomic (temp file + rename), so a power loss cannot corrupt the file.
-- **Demo mode:** data lives in the visitor's browser (localStorage) under the
-  key `shopline.db.v1`. It self-seeds, survives reloads, and — if left
-  untouched — quietly refreshes the sample data after ~45 days so a website
-  demo never looks stale.
-- **Settings → Data & Backups** (both modes) lets you download a complete JSON
-  backup and restore one.
-- To keep a nightly copy of a server's data:
-  ```bash
-  curl -s http://localhost:4321/api/export > "backup-$(date +%F).json"
-  ```
+- **Server mode:** all data lives in **`data/db.json`** on the host (or
+  wherever `DATA_FILE` points). Writes are atomic (temp file + rename), so a
+  power loss cannot corrupt the file.
+- **Demo mode:** data lives in the visitor's browser (localStorage) under
+  `grizzworks.db.v1`. It self-seeds, survives reloads and quietly refreshes
+  after ~45 days untouched. Old `shopline.db.v1` data migrates automatically.
+- **Settings → Data & Backups** (both modes): download a complete JSON backup,
+  restore one, or start clean. Nightly copy from cron:
 
-### Starting fresh / handing it to someone
+```bash
+curl -s http://localhost:4321/api/export > "grizzworks-backup-$(date +%F).json"
+```
 
-- **Demo mode:** first-time visitors always start with the pristine sample
-  data automatically — nothing to clear. Your own browser: **Settings → Reset
-  demo data** restores the sample shop (or delete the site's browser data).
-- **Server mode, back to the sample shop:**
-  ```bash
-  npm run reset     # deletes data/db.json; re-seeds on next start
-  ```
-- **Server mode, start truly empty:** **Settings → Clear all records** (or
-  `curl -X POST http://localhost:4321/api/clear`). Every work order, asset,
-  part, person, vendor and resource is removed; your shop name, kiosk config
-  and backups are kept.
-- **Before handing over a machine**, download a final backup for your own
-  records first.
+- **Updates:** Settings → **Check for updates** compares against
+  `grizzlyse.com/grizzworks/latest.json`. Updates ship as a zip — replace the
+  app folder, keep `data/db.json`. Your books never move unless you move them.
+
+### Starting fresh / handing it over
+
+- **Demo mode:** visitors always start with pristine sample data;
+  **Settings → Reset demo data** restores yours.
+- **Server mode:** `npm run reset` re-seeds; **Settings → Clear all records**
+  empties everything while keeping settings.
 
 ---
 
 ## Run it as a background service (optional)
 
-On a Linux host you can keep it running with `systemd`. Create
-`/etc/systemd/system/shopline.service`:
+On a Linux host, create `/etc/systemd/system/grizzworks.service`:
 
 ```ini
 [Unit]
-Description=Shopline maintenance dashboard
+Description=GrizzWorks business OS
 After=network.target
 
 [Service]
 WorkingDirectory=/path/to/dashboard
 ExecStart=/usr/bin/node server.js
 Environment=PORT=4321
+Environment=DATA_FILE=/var/lib/grizzworks/db.json
 Restart=always
 User=YOUR_USER
 
@@ -221,55 +252,7 @@ User=YOUR_USER
 WantedBy=multi-user.target
 ```
 
-Then:
-
-```bash
-sudo systemctl enable --now shopline
-```
-
----
-
-## Run it with Docker (optional)
-
-No Node install and **no source code needed** — pull the published image and
-run it:
-
-```bash
-docker run -d --name shopline --restart unless-stopped \
-  -p 4321:4321 -v shopline-data:/app/data \
-  ghcr.io/cec406/shopline:latest
-```
-
-Then open <http://localhost:4321> (wall TV: `http://<host-ip>:4321/display`).
-Data is kept in the `shopline-data` volume and survives restarts and upgrades.
-
-Prefer a compose file? Save the snippet below as `docker-compose.yml` and run
-`docker compose up -d`:
-
-```yaml
-services:
-  shopline:
-    image: ghcr.io/cec406/shopline:latest
-    container_name: shopline
-    restart: unless-stopped
-    ports:
-      - "4321:4321"
-    volumes:
-      - shopline-data:/app/data
-
-volumes:
-  shopline-data:
-```
-
-**Building from source is only needed when developing** (if you have this repo
-checked out):
-
-```bash
-docker compose -f container/docker-compose.yml up -d --build
-```
-
-See **[`container/README.md`](container/README.md)** for plain-Docker commands,
-bind mounts, backups and multi-arch builds.
+Then: `sudo systemctl enable --now grizzworks`
 
 ---
 
@@ -277,33 +260,33 @@ bind mounts, backups and multi-arch builds.
 
 ```
 dashboard/
-├── index.html              # main app shell at the project URL (/dashboard/)
-├── display.html            # kiosk entry point
-├── server.js              # zero-dependency HTTP server + REST API + SSE
-├── package.json
-├── Start.bat               # Windows: double-click to run (saves to data/db.json)
-├── container/              # Docker deployment (Dockerfile, Compose, guide)
-│   ├── Dockerfile
-│   ├── docker-compose.yml
-│   └── README.md
+├── index.html / display.html   # shells (app + kiosk redirect)
+├── server.js                   # zero-dependency HTTP server + REST API + SSE
+├── package.json / Start.bat
+├── scripts/                    # release tooling (npm run release)
+├── container/                  # Docker bundle (private GHCR image deployment)
 ├── lib/
-│   ├── db.js              # JSON-file database, validation, activity log
-│   └── sse.js             # live-update broadcaster
+│   ├── db.js                   # JSON-file persistence + event wrapper
+│   └── sse.js                  # live-update broadcaster
 ├── shared/
-│   ├── schema.js          # the single source of truth for the data model
-│   └── seed.js            # sample shop data used by both modes
+│   ├── schema.js               # the data model: collections, fields, totals
+│   ├── erp.js                  # THE MONEY ENGINE: ledger, posting, reports
+│   ├── records.js              # unified record engine (create/update/op)
+│   ├── profiles.js             # business profiles (shop/construction/…)
+│   └── seed.js                 # sample business used by both modes
 ├── public/
-│   ├── index.html         # main app (also runs standalone as the demo)
-│   ├── display.html       # wall-board / kiosk page
+│   ├── index.html / display.html / manifest / favicon
 │   ├── css/styles.css
-│   └── js/                # app, views, components, store, localdb, kiosk, icons
-├── tests/                 # boot + demo-database tests (node --test)
-└── data/
-    └── db.json            # server-mode data (created on first run)
+│   └── js/  app.js views.js components.js store.js localdb.js api.js
+│            display.js icons.js util.js
+├── tests/                      # money engine + boot + deploy + real-browser UI tests
+├── docs/                       # the market deep-dive + the owner's playbook
+└── data/db.json                # server-mode data (created on first run)
 ```
 
-`shared/schema.js` defines every collection and field. Add a field there and it
-appears in the tables, forms and search automatically.
+`shared/schema.js` defines every collection and field; `shared/erp.js` defines
+every money rule. Add a field to the schema and it appears in tables, forms
+and search automatically.
 
 ---
 
@@ -313,17 +296,22 @@ appears in the tables, forms and search automatically.
 |---|---|---|
 | `GET` | `/api/state` | Full snapshot (all collections, settings, activity). |
 | `GET` | `/api/events` | Server-Sent Events stream of live changes. |
-| `POST` | `/api/:collection` | Create a record. |
-| `PATCH` | `/api/:collection/:id` | Update fields. |
-| `DELETE` | `/api/:collection/:id` | Delete a record. |
-| `PATCH` | `/api/settings` | Update shop/display settings. |
+| `POST` | `/api/:collection` | Create a record or document. |
+| `PATCH` | `/api/:collection/:id` | Update fields (drafts / master data). |
+| `DELETE` | `/api/:collection/:id` | Delete (drafts & master data only). |
+| `POST` | `/api/:collection/:id/op/:action` | Workflow: `send`, `accept`, `decline`, `order`, `receive`, `record`, `close`, `void`. |
+| `PATCH` | `/api/settings` | Update settings. |
 | `GET` | `/api/export` | Download the whole database. |
 | `POST` | `/api/import` | Restore a database backup. |
-| `POST` | `/api/clear` | Empty every collection, keep settings (start clean). |
+| `POST` | `/api/clear` | Empty every collection, keep settings. |
 
 Collections: `workorders`, `assets`, `schedule`, `parts`, `people`, `vendors`,
-`resources`. Send an `X-Actor: YourName` header on writes to attribute changes
-in the activity log.
+`resources`, `customers`, `jobs`, `quotes`, `invoices`, `payments`,
+`purchaseorders`, `bills`, `vendorpayments`, `timeentries`, `stockmoves`,
+`ledger`, `accounts`. Send `X-Actor: YourName` on writes to attribute changes
+in the activity log. Money rules (posting, balances, status derivation) are
+enforced server-side — the API returns a 400 with a readable message when a
+rule is violated.
 
 ---
 
@@ -339,10 +327,24 @@ in the activity log.
 ## Tests
 
 ```bash
-npm test    # node --experimental-vm-modules --test tests/
+npm test
 ```
 
-The suite boots the real browser modules in a DOM stub twice — once against a
-real server (including a full "create a work order through the form" round
-trip) and once with no server at all (the static/demo path) — plus unit tests
-for the browser-local demo database.
+34 tests: the money engine end-to-end (invoice → send → pay → void; quote
+conversion; PO receive → bill → pay; guardrails; report math; idempotent
+catch-up; demo/server parity), the real-browser boot suite, the deployment
+shape checks — plus a **real-browser UI suite** (`tests/realbrowser.test.js`,
+puppeteer-core driving installed Edge/Chrome) that clicks the actual product:
+nav renders, hamburger opens/closes, an invoice is created, sent and paid
+through the real forms, and the console stays clean. The browser suite needs
+dev dependencies installed once (`npm install`) plus an installed Edge/Chrome;
+it skips cleanly otherwise, so `npm test` works on any machine.
+
+---
+
+## Design & business notes
+
+- [`docs/ERP-DEEP-DIVE.md`](docs/ERP-DEEP-DIVE.md) — the market study and the
+  architecture decisions behind this build.
+- [`docs/PLAYBOOK.md`](docs/PLAYBOOK.md) — how to sell it, ship updates and
+  tailor it per customer.

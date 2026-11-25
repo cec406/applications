@@ -1,9 +1,11 @@
 // Server-Sent Events broadcaster. Every connected browser (including the
 // wall display) gets change events pushed the instant something is edited.
+// Clients may carry a per-client filter — the money gate uses it so locked
+// screens never receive events about money documents.
 const clients = new Set();
 
-export function addClient(res) {
-  const client = { res, id: Math.random().toString(36).slice(2) };
+export function addClient(res, meta = {}) {
+  const client = { res, id: Math.random().toString(36).slice(2), filter: meta.filter || null };
   clients.add(client);
 
   res.writeHead(200, {
@@ -43,7 +45,10 @@ function send(client, payload) {
 
 export function broadcast(payload) {
   const message = { ...payload, at: new Date().toISOString() };
-  for (const client of clients) send(client, message);
+  for (const client of clients) {
+    if (client.filter && !client.filter(message)) continue;
+    send(client, message);
+  }
 }
 
 export function clientCount() {

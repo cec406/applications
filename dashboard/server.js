@@ -1,7 +1,8 @@
-// Shopline server - zero dependencies, runs on plain Node 18+.
+// GrizzWorks server - zero dependencies, runs on plain Node 18+.
 //   * serves the web app from /public
 //   * shares the data model from /shared with the browser
 //   * exposes a small REST API over a JSON-file database
+//   * document workflow ops (send / accept / receive / record / void …)
 //   * pushes live updates over Server-Sent Events so every screen stays in sync
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -9,9 +10,11 @@ import { extname, join, normalize, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirname } from 'node:path';
 import { networkInterfaces } from 'node:os';
+import { randomUUID } from 'node:crypto';
 import * as db from './lib/db.js';
 import * as sse from './lib/sse.js';
 import { collections, collectionByName } from './shared/schema.js';
+import { isMoneyCollection, isMoneyEvent, redactSnapshot, sanitizeSettings, sha256Hex } from './shared/gate.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const PUBLIC_DIR = join(__dirname, 'public');
@@ -35,7 +38,31 @@ const MIME = {
 };
 
 db.load();
-db.onChange((event) => sse.broadcast(event));
+db.onChange((event) => {
+  // Settings events carry the whole settings object — strip the PIN hash
+  // before it can reach any client, then broadcast (per-client money filter
+  // decides who sees money events).
+  const safe = event.settings ? { ...event, settings: sanitizeSettings(event.settings) } : event;
+  sse.broadcast(safe);
+});
+
+// ---- admin PIN sessions -----------------------------------------------------
+// Valid unlock tokens live in memory only: a server restart re-locks every
+// screen (each one asks for the PIN once more). That is deliberate.
+const sessions = new Set();
+
+const pinHash = () => db.get().settings.adminPinHash || '';
+function sessionToken(req) {
+  const header = req.headers['x-grizzworks-token'];
+  return typeof header === 'string' && header ? header : null;
+}
+function isUnlocked(req) {
+  if (!pinHash()) return true; // no PIN set → money is open to the network
+  const token = sessionToken(req) || new URL(req.url, 'http://x').searchParams.get('token');
+  return Boolean(token && sessions.has(token));
+}
+const LOCKED_MSG = 'Money is locked — enter the admin PIN first.';
+const moneyBlocked = (req, name) => pinHash() && !isUnlocked(req) && isMoneyCollection(name);
 
 function json(res, status, body) {
   const data = JSON.stringify(body);
@@ -108,28 +135,67 @@ async function serveStatic(res, root, urlPath) {
   }
 }
 
+// A browser page served from ANY other origin could otherwise fire state-
+// changing requests at this server (the classic local-server CSRF hole). All
+// API traffic goes to 127.0.0.1/<LAN-ip>, so any request that arrives with an
+// Origin header pointing elsewhere is hostile — drop it. Scripts/curl send no
+// Origin and are unaffected, as are the app's own same-origin requests.
+function isSameOrigin(origin, host) {
+  try {
+    return new URL(origin).host === String(host || '').toLowerCase();
+  } catch {
+    return false;
+  }
+}
+
 async function handleApi(req, res, url) {
+  if (req.headers.origin && !isSameOrigin(req.headers.origin, req.headers.host)) {
+    return json(res, 403, { error: 'Cross-origin requests are blocked.' });
+  }
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const seg = parts.slice(1);
   const method = req.method.toUpperCase();
 
-  // GET /api/state  -> full snapshot
-  if (seg[0] === 'state' && method === 'GET') {
-    return json(res, 200, { ...db.snapshot(), clients: sse.clientCount() });
+  // POST /api/unlock {pin} or {token} -> session token for money access
+  if (seg[0] === 'unlock' && method === 'POST') {
+    const body = await readBody(req).catch(() => ({}));
+    if (!pinHash()) return json(res, 400, { error: 'No admin PIN is set.' });
+    let ok = false;
+    if (body && typeof body.token === 'string' && sessions.has(body.token)) ok = true;
+    else if (body && typeof body.pin === 'string') ok = (await sha256Hex(body.pin)) === pinHash();
+    if (!ok) return json(res, 403, { error: 'Wrong PIN.' });
+    const token = randomUUID();
+    sessions.add(token);
+    return json(res, 200, { ok: true, token });
   }
 
-  // GET /api/events -> SSE stream
+  // POST /api/lock -> drop this screen's money session (header token)
+  if (seg[0] === 'lock' && method === 'POST') {
+    const token = sessionToken(req);
+    if (token) sessions.delete(token);
+    return json(res, 200, { ok: true });
+  }
+
+  // GET /api/state  -> full snapshot (redacted while the money gate is locked)
+  if (seg[0] === 'state' && method === 'GET') {
+    const snap = redactSnapshot(db.snapshot(), isUnlocked(req));
+    return json(res, 200, { ...snap, clients: sse.clientCount() });
+  }
+
+  // GET /api/events -> SSE stream (locked clients never receive money events)
   if (seg[0] === 'events' && method === 'GET') {
-    sse.addClient(res);
+    const unlocked = isUnlocked(req);
+    sse.addClient(res, unlocked ? {} : { filter: (event) => !isMoneyEvent(event) });
     return;
   }
 
   // GET /api/export -> download the whole database
   if (seg[0] === 'export' && method === 'GET') {
+    if (!isUnlocked(req)) return json(res, 403, { error: 'Money is locked — unlock first, or back up by copying the data file.' });
     const data = JSON.stringify(db.get(), null, 2);
     res.writeHead(200, {
       'Content-Type': 'application/json',
-      'Content-Disposition': `attachment; filename="shopline-backup-${new Date().toISOString().slice(0, 10)}.json"`,
+      'Content-Disposition': `attachment; filename="grizzworks-backup-${new Date().toISOString().slice(0, 10)}.json"`,
       'Content-Length': Buffer.byteLength(data),
     });
     res.end(data);
@@ -138,6 +204,7 @@ async function handleApi(req, res, url) {
 
   // POST /api/import -> replace the whole database
   if (seg[0] === 'import' && method === 'POST') {
+    if (!isUnlocked(req)) return json(res, 403, { error: LOCKED_MSG });
     try {
       const body = await readBody(req);
       if (!body || typeof body !== 'object') throw new Error('Bad payload');
@@ -151,17 +218,20 @@ async function handleApi(req, res, url) {
 
   // POST /api/clear -> empty every collection, keep settings (hand-off / start clean)
   if (seg[0] === 'clear' && method === 'POST') {
+    if (!isUnlocked(req)) return json(res, 403, { error: LOCKED_MSG });
     db.clear(actorFrom(req));
     sse.broadcast({ type: 'reload' });
     return json(res, 200, { ok: true });
   }
 
-  // Settings: PATCH /api/settings
+  // Settings: PATCH /api/settings (guarded while locked so the PIN cannot be
+  // unset by someone who has not unlocked)
   if (seg[0] === 'settings') {
     if (method === 'PATCH' || method === 'PUT') {
+      if (!isUnlocked(req)) return json(res, 403, { error: 'Unlock with the admin PIN to change settings.' });
       const body = await readBody(req).catch((e) => e);
       if (body instanceof Error) return json(res, 400, { error: body.message });
-      return json(res, 200, db.updateSettings(body, actorFrom(req)));
+      return json(res, 200, sanitizeSettings(db.updateSettings(body, actorFrom(req))));
     }
     return json(res, 405, { error: 'Method not allowed' });
   }
@@ -173,32 +243,62 @@ async function handleApi(req, res, url) {
 
   // GET /api/:collection
   if (seg.length === 1 && method === 'GET') {
+    if (moneyBlocked(req, collectionName)) return json(res, 200, []);
     return json(res, 200, db.get()[collectionName]);
   }
 
   // POST /api/:collection
   if (seg.length === 1 && method === 'POST') {
+    if (moneyBlocked(req, collectionName)) return json(res, 403, { error: LOCKED_MSG });
     const body = await readBody(req).catch((e) => e);
     if (body instanceof Error) return json(res, 400, { error: body.message });
-    return json(res, 201, db.create(collectionName, body, actorFrom(req)));
+    try {
+      return json(res, 201, db.create(collectionName, body, actorFrom(req)));
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
   }
 
   // /api/:collection/:id
   if (seg.length === 2) {
     const id = seg[1];
+    if (moneyBlocked(req, collectionName) && method !== 'GET') return json(res, 403, { error: LOCKED_MSG });
     if (method === 'PATCH' || method === 'PUT') {
       const body = await readBody(req).catch((e) => e);
       if (body instanceof Error) return json(res, 400, { error: body.message });
-      const updated = db.update(collectionName, id, body, actorFrom(req));
-      return updated ? json(res, 200, updated) : json(res, 404, { error: 'Not found' });
+      try {
+        const updated = db.update(collectionName, id, body, actorFrom(req));
+        return updated ? json(res, 200, updated) : json(res, 404, { error: 'Not found' });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
     }
     if (method === 'DELETE') {
-      const removed = db.remove(collectionName, id, actorFrom(req));
-      return removed ? json(res, 200, { ok: true, item: removed }) : json(res, 404, { error: 'Not found' });
+      try {
+        const removed = db.remove(collectionName, id, actorFrom(req));
+        return removed ? json(res, 200, { ok: true, item: removed }) : json(res, 404, { error: 'Not found' });
+      } catch (err) {
+        return json(res, 400, { error: err.message });
+      }
     }
     if (method === 'GET') {
+      if (moneyBlocked(req, collectionName)) return json(res, 404, { error: 'Not found' });
       const item = db.get()[collectionName].find((r) => r.id === id);
       return item ? json(res, 200, item) : json(res, 404, { error: 'Not found' });
+    }
+  }
+
+  // /api/:collection/:id/op/:action — document workflow
+  //   (send, accept, decline, order, receive, record, close, void)
+  if (seg.length === 4 && seg[2] === 'op' && method === 'POST') {
+    if (moneyBlocked(req, collectionName)) return json(res, 403, { error: LOCKED_MSG });
+    const body = await readBody(req).catch((e) => e);
+    if (body instanceof Error) return json(res, 400, { error: body.message });
+    try {
+      const result = db.op(collectionName, seg[1], seg[3], body, actorFrom(req));
+      return result ? json(res, 200, result) : json(res, 404, { error: 'Not found' });
+    } catch (err) {
+      return json(res, 400, { error: err.message });
     }
   }
 
@@ -252,7 +352,7 @@ function lanAddresses() {
 server.listen(PORT, HOST, () => {
   const total = collections.reduce((n, c) => n + (db.get()[c.name]?.length || 0), 0);
   console.log('');
-  console.log('  Shopline maintenance dashboard is running');
+  console.log('  GrizzWorks — the mini-ERP for shops that hate subscriptions');
   console.log('  ─────────────────────────────────────────────');
   console.log(`  Local:      http://localhost:${PORT}`);
   for (const ip of lanAddresses()) {

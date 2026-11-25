@@ -15,13 +15,13 @@ test('the /dashboard homepage is the app shell, not a splash or redirect', () =>
   assert.match(rootHtml, /id="sidebar"/);
   assert.match(rootHtml, /id="topbar"/);
   assert.match(rootHtml, /id="content"/);
-  assert.match(rootHtml, /src="\.\/public\/js\/app\.js\?v=20261012-3"/);
+  assert.match(rootHtml, /src="\.\/public\/js\/app\.js\?v=[^"]+"/, 'app script carries a cache-busting version');
   assert.match(rootHtml, /href="\.\/public\/css\/styles\.css"/);
   assert.doesNotMatch(rootHtml, /http-equiv="refresh"|location\.replace/);
 });
 
 test('the /dashboard/public route remains a standalone app shell', () => {
   assert.match(appHtml, /id="content"/);
-  assert.match(appHtml, /src="\.\/js\/app\.js\?v=20261012-3"/);
+  assert.match(appHtml, /src="\.\/js\/app\.js\?v=[^"]+"/, 'app script carries a cache-busting version');
   assert.match(appHtml, /href="\.\/css\/styles\.css"/);
 });

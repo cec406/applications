@@ -1,0 +1,14 @@
+# Never bake shop data, dev tooling or docs into the image.
+data/
+dist/
+docs/
+tests/
+scripts/
+container/
+node_modules/
+_trash/
+.github/
+.git/
+Start.bat
+README.md
+*.md

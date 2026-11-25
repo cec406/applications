@@ -1,38 +1,28 @@
-# Shopline — Docker Compose deployment
-# ------------------------------------
-# From the project root:
+# GrizzWorks — Docker Compose
 #
-#   docker compose -f container/docker-compose.yml up -d --build
+# From the folder that holds server.js:
 #
-# Then open:
-#   http://localhost:4321            (this machine)
-#   http://<host-ip>:4321            (any device on the shop network)
-#   http://<host-ip>:4321/display    (the wall TV / kiosk board)
+#   docker compose up -d --build      # build from this folder and run
+#   docker compose pull && docker compose up -d   # run the published image
+#   docker compose logs -f            # watch it
+#   docker compose down               # stop (the data volume survives)
 #
-# Data is stored in the named volume "shopline-data" and is kept across
-# restarts, rebuilds and upgrades.
+# Then open http://localhost:4321  (wall TV: http://<host>:4321/display)
 services:
-  shopline:
-    build:
-      context: ..
-      dockerfile: container/Dockerfile
-    image: shopline:local
-    container_name: shopline
+  grizzworks:
+    image: ghcr.io/cec406/grizzworks:latest
+    build: .
+    container_name: grizzworks
     restart: unless-stopped
     ports:
-      # host:container — change the left side (or set SHOPLINE_PORT) to expose
-      # Shopline on a different host port.
-      - "${SHOPLINE_PORT:-4321}:4321"
+      - "4321:4321"
     environment:
-      PORT: "4321"
+      DATA_FILE: /app/data/db.json
     volumes:
-      - shopline-data:/app/data
-      # Prefer a folder you can see and back up directly? Comment out the
-      # named-volume line above, uncomment the bind mount below, and create it:
-      #
-      #   mkdir -p ./data && sudo chown -R 1000:1000 ./data
-      #
-      # - ./data:/app/data
+      - grizzworks-data:/app/data
+    # Prefer a plain folder for the books (easier to back up / move)?
+    # Comment the named volume above and use this instead:
+    # - ./data:/app/data
 
 volumes:
-  shopline-data:
+  grizzworks-data:

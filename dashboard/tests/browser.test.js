@@ -129,7 +129,7 @@ function makeSandbox({ fetchImpl, eventSourceOpens = true, origin = ORIGIN, href
       removeEventListener: () => {},
       open: () => {},
       location,
-      __shoplineErrors: [],
+      __grizzworksErrors: [],
     },
     navigator: { clipboard: { writeText: async () => {} } },
     requestAnimationFrame: (fn) => setTimeout(fn, 0),
@@ -187,7 +187,7 @@ async function bootApp({ fetchImpl, entryUrl = `${ORIGIN}/js/app.js`, resolveFil
       for (const fn of windowListeners.hashchange || []) fn({});
     },
     text: () => textOf(sandbox.document.getElementById('content')),
-    errors: () => sandbox.window.__shoplineErrors,
+    errors: () => sandbox.window.__grizzworksErrors,
   };
 }
 
@@ -226,8 +226,8 @@ test('boots against the real server, renders the overview and saves a work order
   await sleep(30);
   assert.match(app.text(), /Backlog/, 'work order board rendered');
 
-  const addBtn = walk(app.content).find((n) => n.tagName === 'BUTTON' && /Add Work Order/.test(textOf(n)));
-  assert.ok(addBtn, 'Add Work Order button exists');
+  const addBtn = walk(app.content).find((n) => n.tagName === 'BUTTON' && /New Work Order/.test(textOf(n)));
+  assert.ok(addBtn, 'New Work Order button exists');
   addBtn.click();
 
   const body = app.sandbox.document.body;
@@ -247,6 +247,161 @@ test('boots against the real server, renders the overview and saves a work order
   assert.equal(app.errors().length, 0, 'no runtime errors after the save');
 });
 
+// ---- money through the real HTTP API ---------------------------------------
+// The full sell-side flow: create an invoice with line items, send it (the
+// server posts AR + income + stock), pay it, and confirm the ledger balances.
+test('invoice → send → pay round trip posts a balanced ledger over HTTP', async (t) => {
+  const { child, stop } = startServer();
+  t.after(stop);
+  for (let i = 0; i < 50; i++) {
+    try { const r = await fetch(`${ORIGIN}/api/state`); if (r.ok) break; } catch { /* retry */ }
+    await sleep(100);
+  }
+  const post = (path, body) => fetch(`${ORIGIN}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+
+  const created = await (await post('/api/invoices', {
+    customerId: null,
+    lines: [{ kind: 'item', description: 'Shop labor — misc', qty: 2, unitPrice: 100, taxable: true }],
+    taxRate: 10,
+  })).json();
+  assert.ok(created.number?.startsWith('INV-'), `invoice numbered (${created.number})`);
+  assert.equal(created.total, 220, 'total = 200 + 10% tax');
+
+  const sent = await (await post(`/api/invoices/${created.id}/op/send`, {})).json();
+  assert.equal(sent.record.status, 'Sent', 'send posts the invoice');
+
+  let snap = await (await fetch(`${ORIGIN}/api/state`)).json();
+  const entry = snap.collections.ledger.find((e) => e.refId === created.id);
+  assert.ok(entry, 'journal entry exists for the invoice');
+  assert.ok(entry.lines.every((l) => l.accountId), 'every posting resolves to an account');
+
+  const paid = await (await post('/api/payments', { invoiceId: created.id, amount: 220, date: '2026-01-01', method: 'Cash' })).json();
+  assert.ok(paid.id, 'payment recorded');
+
+  snap = await (await fetch(`${ORIGIN}/api/state`)).json();
+  const inv = snap.collections.invoices.find((i) => i.id === created.id);
+  assert.equal(inv.status, 'Paid', 'invoice fully paid');
+  assert.equal(inv.total - inv.paid, 0, 'balance is zero (total − paid)');
+  const debits = snap.collections.ledger.flatMap((e) => e.refId === created.id || e.refId === paid.id ? e.lines : [])
+    .reduce((s, l) => s + l.debit, 0);
+  const credits = snap.collections.ledger.flatMap((e) => e.refId === created.id || e.refId === paid.id ? e.lines : [])
+    .reduce((s, l) => s + l.credit, 0);
+  assert.equal(Math.round((debits - credits) * 100) / 100, 0, 'invoice + payment postings balance');
+
+  // Guardrail: overpaying must fail politely at the API.
+  const bad = await post('/api/payments', { invoiceId: created.id, amount: 500 });
+  assert.equal(bad.status, 400, 'overpay rejected with 400');
+});
+
+// ---- security: cross-origin guard ------------------------------------------
+test('cross-origin browser requests are rejected; same-origin and curl still work', async (t) => {
+  const { child, stop } = startServer();
+  t.after(stop);
+  for (let i = 0; i < 50; i++) {
+    try { const r = await fetch(`${ORIGIN}/api/state`); if (r.ok) break; } catch { /* retry */ }
+    await sleep(100);
+  }
+
+  // A hostile webpage: fetch from a different origin using a WRITE.
+  const hostile = await fetch(`${ORIGIN}/api/parts`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: 'https://evil.example' },
+    body: '{"name":"planted"}',
+  });
+  assert.equal(hostile.status, 403, 'cross-origin write rejected');
+
+  // Reads from a foreign origin are equally refused.
+  const hostileRead = await fetch(`${ORIGIN}/api/state`, { headers: { origin: 'https://evil.example' } });
+  assert.equal(hostileRead.status, 403, 'cross-origin read rejected');
+
+  // Same-origin browser traffic still works …
+  const same = await fetch(`${ORIGIN}/api/state`, { headers: { origin: ORIGIN } });
+  assert.equal(same.status, 200, 'same-origin works');
+
+  // … and header-less script traffic (cron backups, integrations) is untouched.
+  const curl = await fetch(`${ORIGIN}/api/state`);
+  assert.equal(curl.status, 200, 'no-Origin (script/curl) works');
+});
+
+// ---- the safe-update data path ---------------------------------------------
+// The recommended setup puts the books OUTSIDE the app folder (so zip updates
+// never touch them). A fresh install whose DATA_FILE points into a directory
+// that does not exist yet must create it — this regressed once and crashed the
+// server on first boot, so it stays locked here.
+test('server boots when DATA_FILE points into a not-yet-existing directory', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'grizzworks-nested-'));
+  const nested = join(dataDir, 'books', 'nested'); // does not exist yet
+  const child = spawn(process.execPath, [join(ROOT, 'server.js')], {
+    env: { ...process.env, PORT: String(PORT + 1), DATA_FILE: join(nested, 'db.json') },
+    stdio: 'ignore',
+  });
+  t.after(() => {
+    child.kill('SIGTERM');
+    try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* best effort */ }
+  });
+  let up = false;
+  for (let i = 0; i < 40; i++) {
+    try { const r = await fetch(`http://127.0.0.1:${PORT + 1}/api/state`); if (r.ok) { up = true; break; } } catch { /* retry */ }
+    await sleep(100);
+  }
+  assert.ok(up, 'server is up with a nested DATA_FILE directory');
+  const { existsSync } = await import('node:fs');
+  assert.ok(existsSync(join(nested, 'db.json')), 'db.json was created beneath the nested path');
+});
+
+// ---- admin PIN: the server withholds money until unlock ---------------------
+test('admin PIN gate: redaction, guarded mutations, unlock session', async (t) => {
+  const { child, stop } = startServer();
+  t.after(stop);
+  for (let i = 0; i < 50; i++) {
+    try { const r = await fetch(`${ORIGIN}/api/state`); if (r.ok) break; } catch { /* retry */ }
+    await sleep(100);
+  }
+  const { createHash } = await import('node:crypto');
+  const pinHash = createHash('sha256').update('2468').digest('hex');
+  const json = { 'content-type': 'application/json' };
+
+  // Set the PIN (no PIN set yet → allowed without a session).
+  const setRes = await fetch(`${ORIGIN}/api/settings`, { method: 'PATCH', headers: json, body: JSON.stringify({ adminPinHash: pinHash }) });
+  assert.equal(setRes.status, 200);
+  const setBody = await setRes.json();
+  assert.equal(setBody.adminPinSet, true);
+  assert.equal(setBody.adminPinHash, undefined, 'the hash never leaves the server');
+
+  // Locked snapshot: money redacted, non-money intact.
+  const snap = await (await fetch(`${ORIGIN}/api/state`)).json();
+  assert.equal(snap.collections.invoices.length, 0, 'seeded invoices withheld');
+  assert.equal(snap.collections.ledger.length, 0, 'journal withheld');
+  assert.ok(snap.collections.people.every((p) => p.payRate === null), 'pay rates withheld');
+  assert.ok(snap.collections.parts.length > 0, 'inventory still visible');
+
+  // Mutations and escapes are blocked while locked.
+  assert.equal((await fetch(`${ORIGIN}/api/invoices`, { method: 'POST', headers: json, body: '{}' })).status, 403, 'money mutation blocked');
+  assert.equal((await fetch(`${ORIGIN}/api/settings`, { method: 'PATCH', headers: json, body: '{"shopName":"X"}' })).status, 403, 'settings change blocked');
+  assert.equal((await fetch(`${ORIGIN}/api/export`)).status, 403, 'export blocked');
+  assert.equal((await fetch(`${ORIGIN}/api/unlock`, { method: 'POST', headers: json, body: '{"pin":"0000"}' })).status, 403, 'wrong PIN rejected');
+
+  // Correct PIN → token → money returns and is writable.
+  const unlockRes = await fetch(`${ORIGIN}/api/unlock`, { method: 'POST', headers: json, body: '{"pin":"2468"}' });
+  assert.equal(unlockRes.status, 200);
+  const { token } = await unlockRes.json();
+  assert.ok(token, 'session token issued');
+
+  const openSnap = await (await fetch(`${ORIGIN}/api/state`, { headers: { 'X-GrizzWorks-Token': token } })).json();
+  assert.ok(openSnap.collections.invoices.length > 0, 'money visible after unlock');
+
+  const created = await (await fetch(`${ORIGIN}/api/invoices`, { method: 'POST', headers: { ...json, 'X-GrizzWorks-Token': token }, body: JSON.stringify({ lines: [{ kind: 'item', description: 'x', qty: 1, unitPrice: 5 }] }) })).json();
+  assert.ok(created.number?.startsWith('INV-'), 'money mutation allowed with a session');
+
+  // Token re-auth (the screen-reload path) works without re-entering the PIN.
+  assert.equal((await fetch(`${ORIGIN}/api/unlock`, { method: 'POST', headers: json, body: JSON.stringify({ token }) })).status, 200);
+
+  // Locking the screen re-engages the gate.
+  await fetch(`${ORIGIN}/api/lock`, { method: 'POST', headers: { 'X-GrizzWorks-Token': token } });
+  const relocked = await (await fetch(`${ORIGIN}/api/state`)).json();
+  assert.equal(relocked.collections.invoices.length, 0, 'locked again after lock');
+});
+
 // ---- the app page: demo mode, deployed under a /<repo>/public/ subpath ----
 // This is the GitHub Pages shape that broke first: the app is NOT at the
 // domain root, so ../shared/* must still resolve to the repo's shared/ folder.
@@ -263,11 +418,14 @@ test('boots as a browser demo from a static subpath (GitHub Pages layout), seede
   const text = app.text();
   assert.match(text, /Open Work Orders/, 'overview KPI rendered in demo mode');
   assert.match(text, /Replace hydraulic hoses on D6 dozer/, 'seeded demo data visible');
+  assert.match(text, /Outstanding \(AR\)/, 'money KPIs rendered in demo mode');
 
-  const stored = app.sandbox.localStorage.getItem('shopline.db.v1');
+  const stored = app.sandbox.localStorage.getItem('grizzworks.db.v1');
   assert.ok(stored, 'demo database persisted to browser storage');
   const db = JSON.parse(stored);
   assert.ok(db.workorders.length > 0, 'demo database seeded with work orders');
+  assert.ok(db.invoices.length > 0, 'demo database seeded with invoices');
+  assert.ok(db.ledger.length > 0, 'seeded documents posted to the ledger');
   assert.equal(db.settings.shopName, 'Montana Fleet Solutions LLC', 'the demo is branded for the client');
 });
 
@@ -280,7 +438,7 @@ test('boots the kiosk wall board from a static subpath and shows the about view'
   });
   await bootModule('https://user.github.io/dashboard/public/js/display.js', sandbox, pagesMount('/dashboard'));
   await sleep(60);
-  assert.equal(sandbox.window.__shoplineErrors.length, 0, `no runtime errors: ${sandbox.window.__shoplineErrors.join(' | ')}`);
+  assert.equal(sandbox.window.__grizzworksErrors.length, 0, `no runtime errors: ${sandbox.window.__grizzworksErrors.join(' | ')}`);
   const text = textOf(sandbox.document.getElementById('kiosk'));
   assert.match(text, /Shop Overview/, 'kiosk renders the overview board');
   assert.match(text, /Attention Needed/, 'attention rows on the wall board');

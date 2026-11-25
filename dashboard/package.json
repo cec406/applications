@@ -1,17 +1,21 @@
 {
-  "name": "shopline-dashboard",
-  "version": "1.0.0",
+  "name": "grizzworks",
+  "version": "2.1.1",
   "private": true,
-  "description": "Shopline - a locally hosted, editable maintenance dashboard for shops. Tracks work orders, assets, schedules, parts, people, vendors and network resources, with a live kiosk board for wall displays.",
+  "description": "GrizzWorks - the mini-ERP for shops that hate subscriptions. Jobs, quotes, invoices, payments, purchase orders, bills, stock, work orders, time and reports - one zero-dependency Node server, one data file, runs on any cheap PC.",
   "type": "module",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
-    "test": "node --experimental-vm-modules --test tests/",
+    "test": "node --experimental-vm-modules --test tests/browser.test.js tests/erp.test.js tests/localdb.test.js tests/deploy.test.js tests/realbrowser.test.js",
+    "release": "node scripts/release.mjs",
     "reset": "node -e \"import('node:fs').then(fs=>{try{fs.rmSync('data/db.json')}catch{};console.log('Database reset. It will be re-seeded on next start.')})\""
   },
   "engines": {
     "node": ">=18"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^25.14.0"
   }
 }

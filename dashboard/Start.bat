@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-title Shopline
+title GrizzWorks
 
 rem Prefer a portable node.exe shipped beside this file, otherwise use system Node.
 set "NODE=node"
@@ -20,7 +20,7 @@ if errorlevel 1 (
 )
 
 echo.
-echo  Shopline is starting...
+echo  GrizzWorks is starting...
 echo  It will open http://localhost:4321 in your browser.
 echo.
 echo  Keep this window open while you use the app.
