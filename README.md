@@ -17,4 +17,4 @@ This workspace includes live production containers; the deployment status of eac
 
 ## More work
 
-[Live website and training apps](https://github.com/cec406/grizzlyse) · [Cybersecurity utilities](https://github.com/cec406/Cyber) · [Python applications and games](https://github.com/cec406/Python-applications) · [GitHub profile](https://github.com/cec406)
+[Engineering portfolio](https://github.com/cec406/Projects) · [Live website and training apps](https://github.com/cec406/grizzlyse) · [Cybersecurity utilities](https://github.com/cec406/Cyber) · [Python applications and games](https://github.com/cec406/Python-applications) · [GitHub profile](https://github.com/cec406)
