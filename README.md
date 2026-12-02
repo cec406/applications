@@ -20,3 +20,5 @@ The public GrizzWorks browser demo uses fictional data; it is not a production d
 ## More work
 
 [Engineering portfolio](https://github.com/cec406/Projects) · [Live website and training apps](https://github.com/cec406/grizzlyse) · [Cybersecurity utilities](https://github.com/cec406/Cyber) · [Python applications and games](https://github.com/cec406/Python-applications) · [GitHub profile](https://github.com/cec406)
+
+Recruiting inquiries: [cclark@grizzlyse.com](mailto:cclark@grizzlyse.com).

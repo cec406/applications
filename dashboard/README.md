@@ -1,20 +1,19 @@
-# GrizzWorks — the mini-ERP for shops that hate subscriptions
+# GrizzWorks — shop operations and mini-ERP
 
-One app that runs the whole business: **jobs, quotes, invoices, payments,
-purchase orders, vendor bills, stock, work orders, time and reports** —
-plus the maintenance machinery (assets, PM schedules, crew, kiosk wall board)
-it grew from. Everything is editable in place, shared over the shop LAN in
-real time, stored in **one file you own**, on hardware you already have.
+A local-first application for **jobs, quotes, invoices, payments, purchasing,
+inventory, work orders, time and reports**. It also includes asset maintenance
+and a wall display. Server mode shares a JSON database across a trusted LAN;
+the browser demo uses fictional data stored locally.
 
-No subscriptions, no per-user seats, no cloud, no `npm install`. A spreadsheet
-you can't outgrow.
+The Node.js server has no runtime npm dependencies. The demo is a portfolio
+example, not a substitute for evaluating accounting, security and backup
+requirements before deployment.
 
 It runs **two ways from the same code**:
 
-- **Demo mode** — no server. The whole business runs in the browser with seeded
-  sample data saved in the visitor's browser. This is what you get when you
-  open the files directly or host the folder on any static website — a fully
-  clickable demo of the real posting engine.
+- **Demo mode** — no server. The app runs in the browser with fictional seeded
+  sample data saved in the visitor's browser. Host the folder as a static site
+  to explore the same posting engine without a GrizzWorks server.
 - **Server mode** — run the zero-dependency Node server and every screen on
   the shop network shares one live database (`data/db.json`) with instant
   updates over Server-Sent Events.
@@ -43,16 +42,16 @@ It runs **two ways from the same code**:
 - **Business profiles.** First run asks what kind of business this is — repair
   shop, construction & trades, retail/counter, or everything — and tailors the
   navigation and defaults. Same engine, same data model, no forks.
-- **Editable everywhere.** Click any cell to edit inline, or open the full
-  record form. Documents guard their money: drafts are editable, posted
-  documents are locked and corrected by voiding.
+- **Editing and document controls.** Edit supported fields inline or in a
+  record form. Draft documents are editable; posted documents are locked and
+  corrected by voiding.
 - **Live on every screen.** Changes broadcast instantly over Server-Sent
   Events — an edit on the office PC appears on the shop floor and the wall TV
   immediately.
 - **Wall board / kiosk.** A dedicated kiosk page rotates through live boards
   with a big clock and an activity ticker. Press **F** for fullscreen.
-- **One-file data.** Everything is stored in `data/db.json`. Download and
-  restore backups from Settings — in both modes.
+- **Data and backups.** Server mode stores data in `data/db.json` by default;
+  demo mode uses browser storage. Both offer backup and restore in Settings.
 - **Dark and light themes**, responsive layout, keyboard friendly.
 
 ---
@@ -68,11 +67,13 @@ It runs **two ways from the same code**:
 
 ### Option A — the interactive demo (no server)
 
-Open **`index.html`** in a browser, or upload this folder to any static web
-host. The app starts in **demo mode**: the sample business is loaded into the
-visitor's browser, everything is editable — including invoicing and payments —
-and changes are saved in that browser. Settings shows the mode badge
-(`DEMO · THIS BROWSER`) and offers **Reset demo data**.
+Open the [hosted demo](https://grizzlyse.com/dashboard/?demo=1#/workorders), or
+serve a clean copy of the static app over HTTP. The fictional sample business is
+loaded into the visitor's browser, where edits are saved. Settings shows the
+mode badge (`DEMO · THIS BROWSER`) and offers **Reset demo data**. Direct
+`file://` access may be blocked by browser restrictions on JavaScript modules.
+Never publish a workspace containing private configuration, database files or
+backups; use a separate clean copy for static hosting.
 
 Deploy note: host the **whole folder** — the app (`public/`) imports the data
 model and money engine from `shared/` one level up.
@@ -94,9 +95,12 @@ The server prints the addresses to use:
 - Open the **Local** address on the host machine.
 - Everyone else on the shop network opens the **Network** address in a browser.
 
-The first run seeds the sample business so you can explore it. Delete
-`data/db.json` (or run `npm run reset`) to start empty — on a fresh install
-the app asks for the business profile and starts clean.
+The first run seeds a fictional sample business so you can explore it. For a
+clean workspace, use **Settings → Clear all records**. Deleting `data/db.json`
+or running `npm run reset` causes the default database to be re-seeded, not
+emptied; the reset script targets that default path, not a custom `DATA_FILE`.
+Back up and verify the target before any reset or clear; these operations can
+destroy data.
 
 ### Option C — Windows PC (double-click, data saved to disk)
 
@@ -108,7 +112,8 @@ Install **Node.js LTS** once from <https://nodejs.org/en/download>, then
   the browser. Keep the little black window open while you use the app.
 - Other PCs on the shop network connect at `http://<this-PC-IP>:4321`.
 
-**Keep the books outside the app folder** (so updates never touch them):
+**Keep the data file outside the app folder** to separate it from app updates.
+Back it up and verify the target before updating:
 
 ```bat
 set DATA_FILE=C:\ShopData\db.json
@@ -196,18 +201,22 @@ The server binds to `0.0.0.0`, so any device on the LAN can reach it at
 `http://<host-ip>:4321`.
 
 > **Security note:** there is no login. GrizzWorks is designed for a trusted
-> shop network. Do not expose it directly to the internet without adding
-> authentication and TLS in front of it (e.g. a reverse proxy). Now that real
-> money documents live in it, keep the host's firewall on and share the
-> address with the shop only.
+> shop network. An optional admin PIN gates money-related data, but is not a
+> full user authentication system. Do not expose the app directly to the
+> internet without appropriate authentication and TLS. Keep the host's firewall
+> on and restrict access to the trusted network.
 
 ---
 
 ## Data & backups
 
 - **Server mode:** all data lives in **`data/db.json`** on the host (or
-  wherever `DATA_FILE` points). Writes are atomic (temp file + rename), so a
-  power loss cannot corrupt the file.
+  wherever `DATA_FILE` points). Existing database updates use a temporary file
+  and rename; this does not guarantee durability or prevent corruption in every
+  failure. Keep and verify backups. Startup seeds only when the database path is absent. On
+  read errors, invalid UTF-8 or JSON, or invalid root or collection shapes,
+  startup fails without replacing the existing file. Preserve a copy before
+  troubleshooting; absent fields in older partial objects remain supported.
 - **Demo mode:** data lives in the visitor's browser (localStorage) under
   `grizzworks.db.v1`. It self-seeds, survives reloads and quietly refreshes
   after ~45 days untouched. Old `shopline.db.v1` data migrates automatically.
@@ -224,10 +233,12 @@ curl -s http://localhost:4321/api/export > "grizzworks-backup-$(date +%F).json"
 
 ### Starting fresh / handing it over
 
-- **Demo mode:** visitors always start with pristine sample data;
-  **Settings → Reset demo data** restores yours.
-- **Server mode:** `npm run reset` re-seeds; **Settings → Clear all records**
-  empties everything while keeping settings.
+- **Demo mode:** a new browser starts with sample data; subsequent visits use
+  that browser's saved data. **Settings → Reset demo data** restores the sample.
+- **Server mode:** `npm run reset` deletes the default `data/db.json`, which
+  re-seeds on restart; it does not target a custom `DATA_FILE`. **Settings →
+  Clear all records** empties records while keeping settings. Back up and
+  verify the target before either operation.
 
 ---
 
@@ -330,21 +341,20 @@ rule is violated.
 npm test
 ```
 
-34 tests: the money engine end-to-end (invoice → send → pay → void; quote
+The suite covers the money engine end-to-end (invoice → send → pay → void; quote
 conversion; PO receive → bill → pay; guardrails; report math; idempotent
-catch-up; demo/server parity), the real-browser boot suite, the deployment
-shape checks — plus a **real-browser UI suite** (`tests/realbrowser.test.js`,
+catch-up; demo/server parity), startup persistence safety, a simulated-DOM boot
+suite, and deployment shape checks — plus a **real-browser UI suite** (`tests/realbrowser.test.js`,
 puppeteer-core driving installed Edge/Chrome) that clicks the actual product:
 nav renders, hamburger opens/closes, an invoice is created, sent and paid
 through the real forms, and the console stays clean. The browser suite needs
 dev dependencies installed once (`npm install`) plus an installed Edge/Chrome;
-it skips cleanly otherwise, so `npm test` works on any machine.
+it skips when those prerequisites are absent.
 
 ---
 
-## Design & business notes
+## Design notes
 
-- [`docs/ERP-DEEP-DIVE.md`](docs/ERP-DEEP-DIVE.md) — the market study and the
-  architecture decisions behind this build.
-- [`docs/PLAYBOOK.md`](docs/PLAYBOOK.md) — how to sell it, ship updates and
-  tailor it per customer.
+[ERP design notes](https://github.com/cec406/applications/blob/main/dashboard/docs/ERP-DEEP-DIVE.md) record design decisions and
+historical planning assumptions. Its market estimates are not independently
+verified and should not be treated as evidence of adoption.

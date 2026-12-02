@@ -1,16 +1,20 @@
 # GrizzWorks in a container
 
-The whole business OS in one small image: zero runtime dependencies, a
-non-root process, a health check, and the books in a volume. Two audiences:
-
-- **You** — publish a **private** image, hand access to paying customers.
-- **Docker-capable customers** — pull it, run it, open the browser.
+This packaging template runs GrizzWorks as a non-root process with a health
+check and a data volume. It can be adapted for a private image and shared with
+authorized users.
 
 ---
 
-## Where these files go
+## Template layout and workflow
 
-Drag the **contents of this folder** into the folder that contains
+These instructions describe the standalone template, not the active monorepo
+workflow. This repository's [root workflow](../../.github/workflows/shopline.yml)
+builds `dashboard/container/Dockerfile` and publishes a `shopline` image; it
+does not run the template workflow below. Review the image name and deployment
+before changing or pushing any files.
+
+For a separate standalone copy, place the **contents of this folder** into the folder that contains
 `server.js` (the repo root, or a `dashboard/` folder in a monorepo):
 
 ```
@@ -37,9 +41,10 @@ docker compose up -d --build
 # open http://localhost:4321  — wall TV: http://localhost:4321/display
 ```
 
-The app seeds the sample business on first run. Data lives in the
-`grizzworks-data` volume; `docker compose down` keeps it, `docker compose down -v`
-wipes it.
+The app seeds a fictional sample business on first run. Data lives in the
+`grizzworks-data` volume; `docker compose down` keeps it, but `docker compose
+down -v` removes the volume and its data. Verify the target and backup before
+using a destructive command.
 
 ---
 
@@ -91,11 +96,11 @@ source, so prefer package access.
 
 ```bash
 docker compose pull && docker compose up -d
-# or: docker pull ghcr.io/cec406/grizzworks:latest && docker restart grizzworks
 ```
 
-The `grizzworks-data` volume survives; the app's data engine migrates old
-databases automatically on boot. Their books never move.
+Compose recreates the container when the image changes; restarting an existing
+container alone does not switch it to a newly pulled image. The named volume is
+retained on ordinary updates. Back up data and verify the target before updating.
 
 ---
 

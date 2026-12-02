@@ -1,7 +1,8 @@
 # GrizzWorks — Owner's Playbook
 
-*How to sell, deliver, update and customize this product. Internal notes for
-Grizzly Systems Engineering — not part of the customer-facing docs.*
+*Historical planning notes for Grizzly Systems Engineering. The pricing,
+customer scenarios and sales language below are proposals, not evidence of
+adoption. Verify all operational guidance against the current code before use.*
 
 ---
 
@@ -27,7 +28,7 @@ installation.
 - **License = certificate of support, not DRM.** Anything offline can be
   copied; don't build cracking mechanisms. What buyers actually pay for:
   updates, setup help, and a phone number. Brand it with their shop name at
-  delivery ("Licensed to Big Sky Builders LLC") — costs you 2 minutes, makes
+  delivery (for example, "Licensed to Example Workshop") — costs you 2 minutes, makes
   copying feel like theft.
 - **Suggested pricing ladder** (anchor against the market study):
   - Base license: **$349** one-time, unlimited users, one business.
@@ -53,9 +54,10 @@ installation.
    { "version": "2.1.0", "url": "https://grizzlyse.com/downloads/grizzworks-2.1.0.zip",
      "notes": "Adds POS-lite counter mode." }
    ```
-5. Customers click **Settings → Check for updates**, download, unzip over the
-   old folder. **Their data file is never inside the code folder** (Start.bat
-   sets `DATA_FILE`), so updates cannot touch the books.
+5. Before updating an installation, verify its data location and backup. By
+   default the data file is inside the app folder; `Start.bat` does not set
+   `DATA_FILE`. Configure a separate data path explicitly if needed, and do
+   not overwrite or remove existing data during updates.
 6. Update is a file copy because there are **zero dependencies and no build
    step** — protect that property with your life. If you ever add `npm
    install`, updates stop being safe for non-technical users.
@@ -72,8 +74,8 @@ docs, nothing private.
 
 To update the demo site: replace the contents of the GitHub repo folder with
 the contents of `dist/demo/`, commit, push. Pages serves it as-is. Every
-visitor gets a fresh seeded sample business in their own browser (and
-Settings → Reset demo data refreshes stale demos automatically). The demo
+new browser gets a fictional seeded sample business; later visits use saved
+browser data unless it is reset or an untouched seed expires. The demo
 runs the REAL app — invoicing, the money engine, the PIN gate — entirely
 client-side, which is why the website sells the product by itself.
 
@@ -117,8 +119,10 @@ and small shops find it reassuring.
 **Handled in the build:**
 - **Zero third-party dependencies** in the app runtime → almost no patch
   surface; an update is a file swap.
-- **Atomic writes** — a power cut can't corrupt the books.
-- **No credentials stored** — nothing to leak.
+- **Temporary-file writes and rename** reduce partial-write exposure but do not
+  guarantee durability or prevent all corruption. Keep verified backups.
+- **Sensitive records** still require appropriate access controls and protected
+  backups; a local deployment does not eliminate the risk of disclosure.
 - **Cross-origin guard** (v2.0.0+): any request coming from a different website
   (open in a browser on the shop LAN) is rejected with 403. Crafted because a
   random webpage must never be able to POST "delete all parts" at the shop's

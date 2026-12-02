@@ -1,8 +1,8 @@
-// Server-side database: a JSON file on disk with atomic writes and an
-// in-memory cache. All the record/document/money logic lives in the shared
+// Server-side database: a JSON file on disk with temp-file + rename updates and
+// an in-memory cache. All the record/document/money logic lives in the shared
 // engine (shared/records.js + shared/erp.js) so the browser demo mode runs
 // the exact same rules — this file is the persistence + event wrapper.
-import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, renameSync, mkdirSync, existsSync, lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { collections } from '../shared/schema.js';
@@ -78,14 +78,67 @@ function ensureEngine() {
 }
 
 export function load() {
+  let raw;
+  let missing = false;
   try {
-    db = JSON.parse(readFileSync(DB_PATH, 'utf8'));
-  } catch {
-    db = buildSeed();
-    console.log(`[db] seeded new database at ${DB_PATH}`);
+    raw = readFileSync(DB_PATH);
+  } catch (err) {
+    if (err.code !== 'ENOENT') throw err;
+    // An ENOENT read can also mean the path is a dangling symlink.
+    try {
+      lstatSync(DB_PATH);
+    } catch (statErr) {
+      if (statErr.code !== 'ENOENT') throw statErr;
+      missing = true;
+    }
+    if (!missing) throw err;
   }
+
+  if (missing) {
+    db = buildSeed();
+  } else {
+    let text;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true }).decode(raw);
+    } catch {
+      throw new Error('[db] Invalid UTF-8 in database; refusing to overwrite it.');
+    }
+    let parsed;
+    try {
+      parsed = JSON.parse(text);
+    } catch {
+      // Do not include parser errors: their messages can contain database data.
+      throw new Error('[db] Invalid JSON in database; refusing to overwrite it.');
+    }
+    if (!parsed || typeof parsed !== 'object' || Object.getPrototypeOf(parsed) !== Object.prototype) {
+      throw new Error('[db] Database root must be a JSON object; refusing to overwrite it.');
+    }
+    const owns = (key) => Object.prototype.hasOwnProperty.call(parsed, key);
+    for (const key of [...collections.map((c) => c.name), 'activity']) {
+      if (owns(key) && !Array.isArray(parsed[key])) {
+        throw new Error(`[db] Database field ${key} must be an array; refusing to overwrite it.`);
+      }
+    }
+    for (const key of ['settings', 'meta']) {
+      const value = parsed[key];
+      // Null is accepted as an absent legacy value, as it contains no data to discard.
+      if (owns(key) && value !== null && (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype)) {
+        throw new Error(`[db] Database field ${key} must be an object or null; refusing to overwrite it.`);
+      }
+    }
+    db = parsed;
+  }
+
   ensureEngine();
-  persistNow();
+  if (missing) {
+    ensureDir();
+    db.meta = { ...db.meta, version: 2, updatedAt: new Date().toISOString() };
+    // Exclusive creation prevents a file appearing after the check from being replaced.
+    writeFileSync(DB_PATH, JSON.stringify(db, null, 2), { flag: 'wx' });
+    console.log(`[db] seeded new database at ${DB_PATH}`);
+  } else {
+    persistNow();
+  }
   return db;
 }
 

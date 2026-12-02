@@ -50,9 +50,10 @@ Then open:
 
 Give the shop the host's LAN address, e.g. `http://192.168.1.20:4321`.
 
-Stop it with `docker compose -f container/docker-compose.yml down`. Data is kept
-in the named volume `shopops-data`, so `down`/`up` never loses records. To wipe
-everything, `docker compose -f container/docker-compose.yml down -v`.
+Stop it with `docker compose -f container/docker-compose.yml down`. The named
+volume `shopops-data` persists across ordinary `down`/`up` operations; keep
+separate backups. `down -v` removes the volume and its data, so verify the
+target and backup before using it.
 
 ### Podman
 
@@ -125,15 +126,7 @@ volume / `db.json` file off the host.
 
 ## Publishing to GitHub (GHCR)
 
-The workflow is `MTMAdash/.github/workflows/container.yml`, but **GitHub only
-reads workflows from the repository root**, so in the monorepo it must also
-exist at `applications/.github/workflows/mtmadash.yml`:
-
-```bash
-# from the applications repo root
-mkdir -p .github/workflows
-cp MTMAdash/.github/workflows/container.yml .github/workflows/mtmadash.yml
-```
+The active workflow is [`applications/.github/workflows/mtmadash.yml`](../../.github/workflows/mtmadash.yml). GitHub reads workflows from the repository root. Review its triggers and the deployment process before pushing changes; do not overwrite it with a template.
 
 It runs the test suite (`cd MTMAdash`), then builds `MTMAdash/container/Dockerfile`
 with build context `MTMAdash` and pushes to the GitHub Container Registry:
@@ -154,7 +147,7 @@ built-in `GITHUB_TOKEN`. Make the package public (or log in to pull it) under
 
 - The container runs as the unprivileged `node` user, not root.
 - A `HEALTHCHECK` polls `GET /api/state` so `docker ps` shows `healthy`.
-- `SIGTERM` flushes the database to disk before the process exits, so
-  `docker stop` (and systemd restarts) are always safe.
+- On `SIGTERM`, the server attempts to flush the database before exiting. This
+  is not a substitute for verified backups or protection against abrupt failure.
 - There is **no authentication** — expose it only on a trusted shop network. Put
   a reverse proxy with auth/TLS in front if you must reach it remotely.

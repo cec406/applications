@@ -37,8 +37,9 @@ node server.js
 
 - Same `index.html`, now talking to a tiny server. Every screen on the shop
   network sees edits **instantly** (Server-Sent Events, no refresh).
-- All data is stored in a **single file: `data/db.json`** — atomic writes, so a
-  power loss can't corrupt it.
+- Data is stored in a **single file: `data/db.json`**. Updates use a temporary
+  file and rename; this does not guarantee durability or prevent corruption in
+  every failure. Keep and verify backups.
 - Requires Node.js 18+ (nothing else — the project has **zero npm
   dependencies**). After editing source files, the server rebuilds the page
   automatically on the next start (or run `node build.js` by hand).
@@ -58,7 +59,7 @@ docker run -d --name shopops --restart unless-stopped \
 ```
 
 Then open `http://localhost:4321` (wall TV: `http://localhost:4321/display`).
-Records live in the `shopops-data` volume, so restarts never lose data.
+Records live in the `shopops-data` volume, which persists across ordinary container restarts. Back up the volume separately.
 
 Prefer a compose file? Save the snippet below as `docker-compose.yml` and run
 `docker compose up -d`:
@@ -131,7 +132,7 @@ installed system-wide.
 
 An appointment captures **who (unit), when (date + time), which way (Drop-off or
 Pickup), and what (equipment lines)**. Each equipment line is
-`type + quantity + description` — e.g. `2× Generator — MEP-803A #3, #7`. Status
+`type + quantity + description` — e.g. `2× Generator — inspection needed`. Status
 moves **Scheduled → Arrived → Completed** (plus **No-show** / **Cancelled**),
 either with the quick buttons on a card or by dragging cards on the status
 board. Anything still "Scheduled" after its time passes shows up in the red
@@ -145,7 +146,7 @@ board; the full history stays on the Schedule page, and past days can still be
 browsed day by day on the Daily Board.
 
 **Units are typed, not picked.** In the appointment form you type the unit name
-(e.g. `A/2-1 IN`); a name you've used before is suggested as you type, and a new
+(e.g. `Service Team A`); a name you've used before is suggested as you type, and a new
 one is created automatically and appears on the **Units** page. No up-front
 setup needed.
 
@@ -193,16 +194,21 @@ blip.
 
 ## Data & backups
 
-- **Server mode:** all data in `data/db.json`. Download a JSON backup from
-  Settings → Data & Backups (or `curl http://localhost:4321/api/export >
-  backup.json`) and restore one to move machines.
+- **Server mode:** data is in `data/db.json` or the configured `DATA_FILE`.
+  Download a JSON backup from Settings → Data & Backups (or
+  `curl http://localhost:4321/api/export > backup.json`) and restore one to
+  move machines. Startup seeds only when the database path is absent. On read
+  errors, invalid UTF-8 or JSON, or invalid root or collection shapes, startup
+  fails without replacing the existing file. Preserve a copy before
+  troubleshooting; absent fields in older partial objects remain supported.
 - **File mode:** the data lives in the browser's localStorage. The same
   Download/Restore buttons work — use them to move a browser's data to the
   server (or between machines).
 - **Start over:** Settings → Data & Backups → **Clear all data** removes every
   appointment, unit, weapon and note (your shop name, wall-board settings and
-  equipment-type list are kept). In server mode you can also just delete
-  `data/db.json` and restart.
+  equipment-type list are kept). Deleting the default `data/db.json` and
+  restarting creates a new empty workspace. Both actions are destructive;
+  back up and verify the target before proceeding.
 
 The app starts **empty** — add appointments, weapons and notes as you go, or
 import your old CSVs (below). A short getting-started panel on the Daily Board
@@ -265,9 +271,11 @@ Change the port with `PORT=8080 node server.js`.
 ## Security note
 
 There is no login. This is designed for a trusted shop network; don't expose it
-to the internet without adding authentication/TLS in front (e.g. a reverse
-proxy). The server never serves its own code, tooling or the database file
-over HTTP.
+to the internet without appropriate authentication and TLS. The API provides
+access to records, and the server serves files from the app folder except for
+specific denied paths. Keep custom data files, backups and private configuration
+outside that folder; the default `/data` path is denied, but other paths are
+not automatically protected.
 
 ---
 
@@ -300,6 +308,6 @@ added there shows up in tables, forms and search automatically.
 node --test tests/*.test.js
 ```
 
-Covers the data model, the legacy CSV importer, the JSON-file database, the
+Covers the data model, the legacy CSV importer, JSON-file startup safety, the
 browser-local database, the bundler, and the running server (API lifecycle,
 static file protection, SSE).
